@@ -1,180 +1,312 @@
-# Figma-Style Font Picker
+# Figma-Style Font System
 
-A high-performance, Figma-inspired font picker component for React/Next.js with Google Fonts integration.
+A complete, production-ready font management system with custom font uploads, S3 storage, and unified Google Fonts + custom font loading.
 
-## Features
+## 🎯 **System Overview**
 
-- 🚀 **Performance**: Virtualized list handles 1000+ fonts smoothly
-- 🔍 **Search**: Real-time search with debouncing
-- ⚡ **Dynamic Loading**: Fonts load only when selected
-- 🎨 **Live Preview**: Font names styled in their actual font
-- ⌨️ **Keyboard Navigation**: Arrow keys, Enter, Escape support
-- 💾 **Caching**: Prevents reloading of already loaded fonts
-- 📱 **Responsive**: Works on all screen sizes
-- 🔧 **TypeScript**: Full type safety
-- 🎯 **Next.js Ready**: App Router compatible
+This system replicates Figma's font management capabilities:
+- **Backend**: Fastify API with AWS S3 integration
+- **Frontend**: Next.js with unified font loading
+- **Storage**: PostgreSQL + AWS S3
+- **Features**: Custom font uploads, Google Fonts integration, real-time preview
 
-## Quick Start
+## 🏗️ **Architecture**
 
-### 1. Installation
+### **Backend (Fastify + S3)**
+- Font upload API with multipart support
+- AWS S3 integration with proper CORS
+- PostgreSQL metadata storage with Prisma
+- Multi-tenant font isolation
+- Signed URL generation for private fonts
 
+### **Frontend (Next.js + React)**
+- Unified font loader supporting Google Fonts + S3 fonts
+- FontFace API for custom font loading
+- Virtualized font picker for performance
+- Drag & drop font uploader
+- FOUC prevention with preloading
+
+## 🚀 **Quick Start**
+
+### **1. Backend Setup**
 ```bash
-npm install react-window @types/react-window
+cd backend
+npm install
+cp .env.example .env
+# Configure AWS credentials in .env
+npx prisma migrate dev
+npm run dev  # Starts on port 3001
 ```
 
-### 2. Environment Setup (Optional)
-
-For access to all 1000+ Google Fonts, get an API key:
-
-1. Visit [Google Fonts API](https://developers.google.com/fonts/docs/developer_api)
-2. Create an API key
-3. Add to `.env.local`:
-
-```env
-NEXT_PUBLIC_GOOGLE_FONTS_API_KEY=your_api_key_here
+### **2. Frontend Setup**
+```bash
+# In project root
+pnpm install
+cp .env.local.example .env.local
+# Set NEXT_PUBLIC_API_URL=http://localhost:3001
+pnpm dev  # Starts on port 3000
 ```
 
-Without an API key, the component uses 20 popular fonts as fallback.
+### **3. AWS S3 Configuration**
 
-### 3. Usage
+**Bucket CORS Policy:**
+```json
+[
+  {
+    "AllowedHeaders": ["*"],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedOrigins": ["*"],
+    "ExposeHeaders": ["ETag"]
+  }
+]
+```
 
+**Bucket Policy (Public Read):**
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "PublicReadGetObject",
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::your-bucket-name/fonts/*"
+    }
+  ]
+}
+```
+
+## 📡 **API Endpoints**
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/fonts/upload` | Upload custom font file |
+| `GET` | `/api/fonts` | List all fonts (Google + Custom) |
+| `GET` | `/api/fonts/:id/signed-url` | Get signed S3 URL |
+| `DELETE` | `/api/fonts/:id` | Delete custom font |
+
+### **Upload Example**
+```javascript
+const formData = new FormData()
+formData.append('file', fontFile)
+formData.append('family', 'My Custom Font')
+formData.append('category', 'sans-serif')
+
+const response = await fetch('/api/fonts/upload', {
+  method: 'POST',
+  body: formData,
+  headers: { 'x-tenant-id': 'tenant123' }
+})
+```
+
+## 🎨 **Frontend Usage**
+
+### **Basic Font Picker**
 ```tsx
 import FontPicker from './components/FontPicker'
 
-function MyComponent() {
+function MyApp() {
   const [selectedFont, setSelectedFont] = useState('Inter')
 
   return (
     <FontPicker
       selectedFont={selectedFont}
       onFontSelect={setSelectedFont}
-      placeholder="Choose a font..."
+      tenantId="tenant123"
+      showUploadedOnly={false}
     />
   )
 }
 ```
 
-### 4. Development
+### **Font Uploader**
+```tsx
+import FontUploader from './components/FontUploader'
 
+function MyApp() {
+  const handleFontUploaded = (font) => {
+    console.log('New font:', font.family)
+  }
+
+  return (
+    <FontUploader
+      tenantId="tenant123"
+      onFontUploaded={handleFontUploaded}
+    />
+  )
+}
+```
+
+### **Unified Font Loader**
+```tsx
+import { useUnifiedFontLoader } from './hooks/useUnifiedFontLoader'
+
+function MyComponent() {
+  const { loadFont, preloadFont, loadedFonts } = useUnifiedFontLoader()
+
+  const handleLoadFont = async () => {
+    // Google Font
+    await loadFont({
+      family: 'Roboto',
+      source: 'google',
+      category: 'sans-serif',
+      variants: ['400', '700']
+    })
+
+    // Custom S3 Font
+    await loadFont({
+      family: 'My Custom Font',
+      source: 'custom',
+      category: 'sans-serif',
+      variants: ['400'],
+      url: 'https://bucket.s3.amazonaws.com/fonts/custom-font.woff2'
+    })
+  }
+}
+```
+
+## 🗄️ **Database Schema**
+
+```prisma
+model Font {
+  id          String   @id @default(cuid())
+  family      String   // Font family name
+  displayName String?  // Display name (optional)
+  category    String   // sans-serif, serif, monospace, etc.
+  source      String   // "google" | "custom" | "system"
+  variants    String[] // ["400", "500", "700", "400italic"]
+  subsets     String[] // ["latin", "latin-ext"]
+  
+  // Custom font fields
+  s3Url       String?  // Public S3 URL
+  s3Key       String?  // S3 object key
+  fileName    String?  // Original filename
+  fileSize    Int?     // File size in bytes
+  mimeType    String?  // MIME type
+  
+  // Multi-tenant
+  tenantId    String?  // Tenant isolation
+  userId      String?  // User who uploaded
+  
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+```
+
+## 🔧 **Configuration**
+
+### **Environment Variables**
+
+**Backend (.env):**
+```env
+DATABASE_URL="postgresql://user:pass@localhost:5432/fonts"
+AWS_REGION=us-east-1
+AWS_ACCESS_KEY_ID=your_key
+AWS_SECRET_ACCESS_KEY=your_secret
+S3_BUCKET_NAME=figma-fonts
+PORT=3001
+FRONTEND_URL=http://localhost:3000
+```
+
+**Frontend (.env.local):**
+```env
+NEXT_PUBLIC_API_URL=http://localhost:3001
+NEXT_PUBLIC_TENANT_ID=default
+```
+
+## 🎯 **Key Features**
+
+### **Font Loading Strategy**
+- **Google Fonts**: CSS link injection with `display=swap`
+- **Custom Fonts**: FontFace API with proper error handling
+- **Caching**: Global font cache prevents reloading
+- **FOUC Prevention**: Preload critical fonts
+
+### **Performance Optimizations**
+- Virtualized font list (react-window)
+- Debounced search (300ms)
+- Font caching across components
+- Lazy loading of non-critical fonts
+- Optimized S3 delivery with CloudFront (recommended)
+
+### **Production Considerations**
+- **CDN**: Use CloudFront for S3 font delivery
+- **Caching**: Set proper cache headers (1 year for fonts)
+- **Compression**: Enable gzip/brotli for font files
+- **Monitoring**: Track font loading performance
+- **Fallbacks**: System font fallbacks for failed loads
+
+## 🔒 **Security & Best Practices**
+
+### **File Validation**
+- MIME type checking
+- File size limits (10MB)
+- Supported formats: .woff2, .woff, .ttf, .otf
+- Filename sanitization
+
+### **S3 Security**
+- Public read access for fonts folder only
+- Signed URLs for private fonts
+- Proper CORS configuration
+- Bucket policies with least privilege
+
+### **Multi-Tenancy**
+- Tenant-based font isolation
+- User-level permissions
+- Folder structure: `fonts/{tenantId}/{fontFamily}/`
+
+## 📈 **Scaling Considerations**
+
+### **Database**
+- Index on `(source, tenantId)` for fast queries
+- Index on `(userId, tenantId)` for user fonts
+- Consider read replicas for high traffic
+
+### **Storage**
+- Use CloudFront CDN for global distribution
+- Consider multiple S3 regions
+- Implement font compression pipeline
+
+### **API**
+- Rate limiting on upload endpoints
+- Async processing for large files
+- Queue system for font processing
+
+## 🧪 **Testing**
+
+### **Backend Tests**
 ```bash
-npm run dev
+cd backend
+npm test
 ```
 
-## Component API
-
-### FontPicker Props
-
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `selectedFont` | `string` | `'Inter'` | Currently selected font family |
-| `onFontSelect` | `(fontFamily: string) => void` | - | Callback when font is selected |
-| `placeholder` | `string` | `'Select a font...'` | Placeholder text |
-| `className` | `string` | `''` | Additional CSS classes |
-
-## Architecture
-
-### Components
-- **FontPicker**: Main component with dropdown and search
-- **FontItem**: Virtualized list item component
-
-### Hooks
-- **useGoogleFonts**: Fetches and manages Google Fonts data
-- **useFontLoader**: Handles dynamic font loading and caching
-- **useDebounce**: Debounces search input for performance
-
-### Key Features
-
-#### Virtualized List
-Uses `react-window` to render only visible items, enabling smooth scrolling through 1000+ fonts.
-
-#### Dynamic Font Loading
-Fonts are loaded on-demand using:
-- Google Fonts CSS API for broad compatibility
-- FontFace API for better control and performance
-- Automatic fallback between methods
-
-#### Smart Caching
-- Prevents reloading already loaded fonts
-- Maintains cache across component remounts
-- Optimizes network requests
-
-#### Search & Navigation
-- Debounced search (300ms) for smooth typing
-- Keyboard navigation with arrow keys
-- Enter to select, Escape to close
-
-## Customization
-
-### Styling
-The component uses CSS classes that can be customized:
-
-```css
-.font-picker-container { /* Main container */ }
-.font-picker-input { /* Selected font display */ }
-.font-picker-dropdown { /* Dropdown container */ }
-.font-picker-search { /* Search input */ }
-.font-item { /* Individual font items */ }
+### **Frontend Tests**
+```bash
+npm run test
 ```
 
-### Font Variants
-Extend the font loader to support different weights:
+## 📦 **Dependencies**
 
-```tsx
-const { loadFont } = useFontLoader()
+### **Backend**
+- `fastify` - Web framework
+- `@aws-sdk/client-s3` - S3 integration
+- `prisma` - Database ORM
+- `@fastify/multipart` - File uploads
 
-// Load specific variants
-await loadFont('Roboto', ['300', '400', '700'])
-```
+### **Frontend**
+- `next` - React framework
+- `react-window` - Virtualization
+- `typescript` - Type safety
 
-### Custom Font Lists
-Replace Google Fonts with your own font list:
-
-```tsx
-const customFonts = [
-  { family: 'Custom Font', variants: ['400'], subsets: ['latin'], category: 'sans-serif' }
-]
-```
-
-## Performance Considerations
-
-- **Virtualization**: Only renders visible items
-- **Debounced Search**: Reduces filtering operations
-- **Font Caching**: Prevents duplicate network requests
-- **Lazy Loading**: Fonts load only when selected
-- **Memory Efficient**: Minimal DOM manipulation
-
-## Browser Support
-
-- Modern browsers with ES6+ support
-- FontFace API support (with CSS fallback)
-- React 18+
-- Next.js 13+ (App Router)
-
-## Contributing
+## 🤝 **Contributing**
 
 1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests if applicable
-5. Submit a pull request
+2. Create feature branch
+3. Add tests for new features
+4. Submit pull request
 
-## License
+## 📄 **License**
 
-MIT License - feel free to use in your projects!
-
-## Troubleshooting
-
-### Fonts not loading
-- Check your Google Fonts API key
-- Verify network connectivity
-- Check browser console for errors
-
-### Performance issues
-- Ensure `react-window` is properly installed
-- Check if search debouncing is working
-- Monitor network requests in DevTools
-
-### Styling issues
-- Verify CSS classes are not being overridden
-- Check for conflicting font-family declarations
-- Ensure proper CSS specificity
+MIT License - Production ready for commercial use!

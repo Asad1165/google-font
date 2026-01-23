@@ -2,52 +2,82 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { FixedSizeList as List } from 'react-window'
-import { useGoogleFonts } from '../hooks/useGoogleFonts'
-import { useFontLoader } from '../hooks/useFontLoader'
-import { useDebounce } from '../hooks/useDebounce'
-
-export interface GoogleFont {
-  family: string
-  variants: string[]
-  subsets: string[]
-  category: string
-}
+import { useFontAPI } from '../hooks/useFontAPI'
+import { useUnifiedFontLoader, FontDefinition } from '../hooks/useUnifiedFontLoader'
 
 interface FontPickerProps {
   selectedFont?: string
   onFontSelect: (fontFamily: string) => void
   placeholder?: string
-  className?: string
+  tenantId?: string
+  showUploadedOnly?: boolean
 }
 
 const FontPicker: React.FC<FontPickerProps> = ({
   selectedFont = 'Inter',
   onFontSelect,
   placeholder = 'Select a font...',
-  className = ''
+  tenantId,
+  showUploadedOnly = false
 }) => {
   const [isOpen, setIsOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(-1)
+
   const containerRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<List>(null)
 
-  const debouncedSearchTerm = useDebounce(searchTerm, 300)
-  const { fonts, loading, error } = useGoogleFonts()
-  const { loadFont, isLoading: isFontLoading } = useFontLoader()
+  // API and font loading hooks
+  const { fonts, loading: fontsLoading } = useFontAPI(tenantId)
+  const { loadFont, isLoading: fontLoading, loadedFonts } = useUnifiedFontLoader()
 
-  // Filter fonts based on search term
+  // Simple debounce with setTimeout
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchTerm), 300)
+    return () => clearTimeout(timer)
+  }, [searchTerm])
+
+  // Filter fonts based on search and preferences
   const filteredFonts = useMemo(() => {
-    if (!fonts) return []
-    if (!debouncedSearchTerm) return fonts
+    let availableFonts = fonts
 
-    return fonts.filter(font =>
-      font.family.toLowerCase().includes(debouncedSearchTerm.toLowerCase())
-    )
-  }, [fonts, debouncedSearchTerm])
+    // Filter by uploaded only if requested
+    if (showUploadedOnly) {
+      availableFonts = fonts.filter(font => font.source === 'custom')
+    }
 
-  // Handle click outside to close dropdown
+    // Filter by search term
+    if (debouncedSearch) {
+      availableFonts = availableFonts.filter(font =>
+        font.family.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+        font.displayName?.toLowerCase().includes(debouncedSearch.toLowerCase())
+      )
+    }
+
+    // Sort: custom fonts first, then by family name
+    return availableFonts.sort((a, b) => {
+      if (a.source === 'custom' && b.source !== 'custom') return -1
+      if (a.source !== 'custom' && b.source === 'custom') return 1
+      return a.family.localeCompare(b.family)
+    })
+  }, [fonts, debouncedSearch, showUploadedOnly])
+
+  // Handle font selection
+  const handleFontSelect = async (font: FontDefinition) => {
+    try {
+      await loadFont(font)
+      onFontSelect(font.family)
+      setIsOpen(false)
+      setSearchTerm('')
+      setSelectedIndex(-1)
+    } catch (error) {
+      console.error('Failed to load font:', error)
+    }
+  }
+
+  // Click outside to close
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
@@ -56,38 +86,28 @@ const FontPicker: React.FC<FontPickerProps> = ({
         setSelectedIndex(-1)
       }
     }
-
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  // Focus search input when dropdown opens
+  // Keyboard navigation
   useEffect(() => {
-    if (isOpen && searchInputRef.current) {
-      searchInputRef.current.focus()
-    }
-  }, [isOpen])
+    if (!isOpen) return
 
-  // Handle keyboard navigation
-  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isOpen) return
-
       switch (event.key) {
         case 'ArrowDown':
           event.preventDefault()
-          setSelectedIndex(prev =>
-            prev < filteredFonts.length - 1 ? prev + 1 : prev
-          )
+          setSelectedIndex(prev => Math.min(prev + 1, filteredFonts.length - 1))
           break
         case 'ArrowUp':
           event.preventDefault()
-          setSelectedIndex(prev => prev > 0 ? prev - 1 : prev)
+          setSelectedIndex(prev => Math.max(prev - 1, 0))
           break
         case 'Enter':
           event.preventDefault()
           if (selectedIndex >= 0 && filteredFonts[selectedIndex]) {
-            handleFontSelect(filteredFonts[selectedIndex].family)
+            handleFontSelect(filteredFonts[selectedIndex])
           }
           break
         case 'Escape':
@@ -102,6 +122,13 @@ const FontPicker: React.FC<FontPickerProps> = ({
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, selectedIndex, filteredFonts])
 
+  // Focus search when opened
+  useEffect(() => {
+    if (isOpen && searchInputRef.current) {
+      searchInputRef.current.focus()
+    }
+  }, [isOpen])
+
   // Scroll to selected item
   useEffect(() => {
     if (selectedIndex >= 0 && listRef.current) {
@@ -109,44 +136,11 @@ const FontPicker: React.FC<FontPickerProps> = ({
     }
   }, [selectedIndex])
 
-  const handleFontSelect = async (fontFamily: string) => {
-    try {
-      await loadFont(fontFamily)
-      onFontSelect(fontFamily)
-      setIsOpen(false)
-      setSearchTerm('')
-      setSelectedIndex(-1)
-    } catch (error) {
-      console.error('Failed to load font:', error)
-    }
-  }
-
-  const toggleDropdown = () => {
-    setIsOpen(!isOpen)
-    if (!isOpen) {
-      setSearchTerm('')
-      setSelectedIndex(-1)
-    }
-  }
-
-  if (error) {
-    return (
-      <div className={`font-picker-container ${className}`}>
-        <div className="font-picker-input" style={{ color: '#e74c3c' }}>
-          Error loading fonts
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div className={`font-picker-container ${className}`} ref={containerRef}>
+    <div className="font-picker-container" ref={containerRef}>
       <div
         className="font-picker-input"
-        onClick={toggleDropdown}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => e.key === 'Enter' && toggleDropdown()}
+        onClick={() => setIsOpen(!isOpen)}
       >
         <span style={{ fontFamily: selectedFont }}>
           {selectedFont || placeholder}
@@ -166,10 +160,12 @@ const FontPicker: React.FC<FontPickerProps> = ({
           />
 
           <div className="font-list-container">
-            {loading ? (
+            {fontsLoading ? (
               <div className="loading-item">Loading fonts...</div>
             ) : filteredFonts.length === 0 ? (
-              <div className="loading-item">No fonts found</div>
+              <div className="loading-item">
+                {showUploadedOnly ? 'No custom fonts found' : 'No fonts found'}
+              </div>
             ) : (
               <List
                 ref={listRef}
@@ -181,7 +177,8 @@ const FontPicker: React.FC<FontPickerProps> = ({
                   selectedFont,
                   selectedIndex,
                   onFontSelect: handleFontSelect,
-                  isFontLoading
+                  loadedFonts,
+                  fontLoading
                 }}
               >
                 {FontItem}
@@ -198,36 +195,56 @@ interface FontItemProps {
   index: number
   style: React.CSSProperties
   data: {
-    fonts: GoogleFont[]
+    fonts: FontDefinition[]
     selectedFont: string
     selectedIndex: number
-    onFontSelect: (fontFamily: string) => void
-    isFontLoading: boolean
+    onFontSelect: (font: FontDefinition) => void
+    loadedFonts: Set<string>
+    fontLoading: boolean
   }
 }
 
 const FontItem: React.FC<FontItemProps> = ({ index, style, data }) => {
-  const { fonts, selectedFont, selectedIndex, onFontSelect, isFontLoading } = data
+  const { fonts, selectedFont, selectedIndex, onFontSelect, loadedFonts, fontLoading } = data
   const font = fonts[index]
   const isSelected = selectedFont === font.family
   const isHighlighted = selectedIndex === index
+  const isLoaded = loadedFonts.has(`${font.family}:400`)
+
+  const getSourceIcon = (source: string) => {
+    switch (source) {
+      case 'custom': return '📁'
+      case 'google': return '🌐'
+      case 'system': return '💻'
+      default: return '📝'
+    }
+  }
 
   return (
     <div
       style={style}
       className={`font-item ${isSelected ? 'selected' : ''} ${isHighlighted ? 'highlighted' : ''}`}
-      onClick={() => onFontSelect(font.family)}
+      onClick={() => onFontSelect(font)}
     >
-      <span
-        className="font-name"
-        style={{ fontFamily: font.family }}
-      >
-        {font.family}
-      </span>
-      {isFontLoading && isHighlighted && (
-        <span style={{ marginLeft: 'auto', fontSize: '12px', opacity: 0.7 }}>
-          Loading...
+      <div className="font-item-content">
+        <span className="font-source-icon">
+          {getSourceIcon(font.source)}
         </span>
+        <span
+          className="font-name"
+          style={{
+            fontFamily: isLoaded ? font.family : 'inherit',
+            opacity: isLoaded ? 1 : 0.7
+          }}
+        >
+          {font.displayName || font.family}
+        </span>
+        {font.source === 'custom' && (
+          <span className="font-badge">Custom</span>
+        )}
+      </div>
+      {fontLoading && isHighlighted && (
+        <span className="loading-indicator">Loading...</span>
       )}
     </div>
   )

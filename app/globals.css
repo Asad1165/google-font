@@ -83,6 +83,7 @@ body {
   border-bottom: 1px solid #f0f0f0;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   transition: background-color 0.15s ease;
 }
 
@@ -107,9 +108,42 @@ body {
   border-bottom: none;
 }
 
+.font-item-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+}
+
+.font-source-icon {
+  font-size: 14px;
+  opacity: 0.7;
+}
+
 .font-name {
   font-size: 16px;
   font-weight: 400;
+  flex: 1;
+}
+
+.font-badge {
+  background: #007acc;
+  color: white;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  font-weight: 500;
+}
+
+.font-item.selected .font-badge {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.loading-indicator {
+  font-size: 12px;
+  opacity: 0.7;
+  font-style: italic;
 }
 
 .loading-item {
@@ -132,7 +166,7 @@ body {
 }
 
 .demo-container {
-  max-width: 800px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 40px 20px;
 }
@@ -157,6 +191,7 @@ body {
   gap: 24px;
   margin-bottom: 32px;
   align-items: flex-start;
+  flex-wrap: wrap;
 }
 
 .demo-text {
@@ -170,10 +205,78 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 200px;
 }
 
 .control-label {
   font-size: 14px;
   font-weight: 500;
   color: #666;
+}
+
+/* Font Upload Styles */
+.upload-section {
+  border-top: 1px solid #e0e0e0;
+  padding-top: 24px;
+  margin-top: 24px;
+}
+
+.upload-toggle {
+  background: #007acc;
+  color: white;
+  border: none;
+  padding: 10px 20px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  margin-bottom: 16px;
+  transition: background-color 0.2s ease;
+}
+
+.upload-toggle:hover {
+  background: #0066aa;
+}
+
+.upload-toggle.active {
+  background: #28a745;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+  .demo-controls {
+    flex-direction: column;
+    gap: 16px;
+  }
+  
+  .control-group {
+    min-width: auto;
+    width: 100%;
+  }
+  
+  .font-picker-container {
+    width: 100%;
+  }
+  
+  .demo-container {
+    padding: 20px 15px;
+  }
+  
+  .demo-section {
+    padding: 20px;
+  }
+}
+
+/* FOUC Prevention */
+.font-loading {
+  visibility: hidden;
+}
+
+.font-loaded {
+  visibility: visible;
+  animation: fadeIn 0.3s ease-in;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
